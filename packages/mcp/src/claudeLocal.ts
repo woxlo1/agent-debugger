@@ -1,3 +1,4 @@
+import { Buffer } from "node:buffer"
 import fs from "node:fs"
 import path from "node:path"
 import { normalizeClaudeCodeUsage } from "../../ingest/src/adapters/index.js"
@@ -35,6 +36,36 @@ export type ClaudeLocalUsageResult = {
 function isWithin(root: string, target: string): boolean {
   const relative = path.relative(root, target)
   return relative === "" || (!relative.startsWith("..") && !path.isAbsolute(relative))
+}
+
+// Split on LF bytes so a UTF-8 character can span consecutive reads.
+function* transcriptLines(file: string): Generator<string> {
+  const fd = fs.openSync(file, "r")
+  try {
+    const chunk = Buffer.allocUnsafe(64 * 1024)
+    const fragments: Buffer[] = []
+    let total = 0
+    while (true) {
+      const count = fs.readSync(fd, chunk, 0, chunk.length, null)
+      if (count === 0) break
+      total += count
+      if (total > CLAUDE_LOCAL_MAX_BYTES) {
+        throw new Error("The requested transcript exceeds the 10 MB local read limit")
+      }
+      const bytes = chunk.subarray(0, count)
+      let start = 0
+      for (let end = bytes.indexOf(10); end !== -1; end = bytes.indexOf(10, start)) {
+        const tail = bytes.subarray(start, end)
+        yield fragments.length ? Buffer.concat([...fragments, tail]).toString() : tail.toString()
+        fragments.length = 0
+        start = end + 1
+      }
+      if (start < count) fragments.push(Buffer.from(bytes.subarray(start)))
+    }
+    if (fragments.length) yield Buffer.concat(fragments).toString()
+  } finally {
+    fs.closeSync(fd)
+  }
 }
 
 function requireOptIn(): void {
@@ -113,13 +144,12 @@ export function readClaudeLocalUsage(
       : 500
 
   const redactor = createRedactor("strict")
-  const content = fs.readFileSync(realTarget, "utf8")
   const entries: AiUsage[] = []
   let recordsRead = 0
   let recordsWithUsage = 0
   let skippedRecords = 0
 
-  for (const line of content.split(/\r?\n/)) {
+  for (const line of transcriptLines(realTarget)) {
     const trimmed = line.trim()
     if (!trimmed) continue
     if (recordsRead >= maxRecords) {
