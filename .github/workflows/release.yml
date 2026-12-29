@@ -63,7 +63,28 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
-          ref: ${{ fromJSON(needs.prepare.outputs.reviewed)[matrix.package] }}
+          ref: ${{ github.sha }}
+      - name: Verify build inputs before running package scripts
+        env:
+          COMPONENT: ${{ matrix.package }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          git merge-base --is-ancestor "$APPROVED_SHA" "$GITHUB_SHA"
+          case "$COMPONENT" in
+            packages/sdk) sibling=packages/server ;;
+            packages/server) sibling=packages/sdk ;;
+            *) exit 1 ;;
+          esac
+          # Allow only release metadata for the sibling and unrelated documentation or CI edits.
+          git diff --exit-code "$APPROVED_SHA" "$GITHUB_SHA" -- . \
+            ':(exclude)docs/**' ':(exclude)docs-site/**' ':(exclude).github/**' \
+            ':(exclude).release-please-manifest.json' ':(exclude)package-lock.json' \
+            ":(exclude)$sibling/CHANGELOG.md" ":(exclude)$sibling/package.json" ':(exclude)*.md'
+          for file in package-lock.json "$sibling/package.json"; do
+            git show "$APPROVED_SHA:$file" | jq -S --arg dir "$sibling" 'del(.packages[$dir].version, .version)' > "$RUNNER_TEMP/before"
+            jq -S --arg dir "$sibling" 'del(.packages[$dir].version, .version)' "$file" > "$RUNNER_TEMP/after"
+            diff -u "$RUNNER_TEMP/before" "$RUNNER_TEMP/after"
+          done
       - uses: actions/setup-node@v4
         with:
           node-version: 24
@@ -90,9 +111,6 @@ jobs:
           grep -F "$version" CHANGELOG.md
           tag="$name-v$version"
           test "$(git rev-list -n 1 "$tag")" = "$APPROVED_SHA"
-          test "$(git rev-parse HEAD)" = "$APPROVED_SHA"
-          git merge-base --is-ancestor "$APPROVED_SHA" "$GITHUB_SHA"
-          git diff --exit-code "$APPROVED_SHA" "$GITHUB_SHA" -- .
           gh release view "$tag"
           npm pack --ignore-scripts
           archive="$PWD/$name-$version.tgz"
