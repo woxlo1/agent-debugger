@@ -1,6 +1,6 @@
 {
   "name": "agent-debugger-sdk",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "description": "Minimal TypeScript client for sending agent events to a local agent-debugger server.",
   "type": "module",
   "main": "dist/index.js",
@@ -11,7 +11,9 @@
       "import": "./dist/index.js"
     }
   },
-  "files": ["dist"],
+  "files": [
+    "dist"
+  ],
   "engines": {
     "node": ">=18"
   },
