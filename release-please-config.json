@@ -1,4 +1,5 @@
 {
+  "bootstrap-sha": "2efe147fd55312e913908bca65f2e8e7654ebbed",
   "release-type": "node",
   "separate-pull-requests": true,
   "packages": {
