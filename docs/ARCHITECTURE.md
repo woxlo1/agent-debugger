@@ -1,5 +1,7 @@
 # Architecture
 
+See [ADR 0001](adr/0001-local-ingestion.md) for the boundary between usage adapters and trace import.
+
 ## Goal
 
 Keep one complete, local-only path from an imported failed trace to an evidence-linked Cause Package. Avoid abstractions that serve only hypothetical future features.

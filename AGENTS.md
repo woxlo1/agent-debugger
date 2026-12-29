@@ -1,5 +1,17 @@
 # AGENTS
 
+## Development policy
+
+Read ROADMAP.md and docs/development-status.md before starting. Work in English and report progress to the owner in Japanese. Preserve local-first operation, strict redaction, explicit opt-in for external transfers, provider independence and public API compatibility. Use synthetic data. Record major decisions in docs/adr. Assign independent tasks to separate files or worktrees and review each result.
+
+Search existing issues first. Record motivation, scope, plan, components, acceptance criteria, tests, dependencies, risks and priority. Apply area, priority and status labels and a release milestone. Update at meaningful checkpoints. Branch from current main using type/issue-N-description or release/version. Never commit directly to main. Inspect diffs for secrets and generated files. Make small Conventional Commits. End every Codex-authored message after a blank line with:
+
+Co-authored-by: Codex <codex@openai.com>
+
+Keep attribution through squash merges. Link one focused PR to its issue and describe tests, security, configuration, compatibility, limitations and rollback. Require review, green checks and resolved conflicts before merging. Review dependency diffs, lockfiles and migrations individually. Never weaken protections.
+
+Run npm run verify, exercise the real entry point and update docs, translations, status, roadmap and changelog. Report skipped checks. Close only after acceptance and verified merge. Check published versions, use SemVer and the release process, verify provenance and clean installs after publication. Obtain owner approval for major breaks, security settings, license or ownership changes, paid services, irreversible data changes and external announcements.
+
 このリポジトリで利用・検査する「エージェント」についての一覧と登録ルールをまとめます。
 
 ## 目的
