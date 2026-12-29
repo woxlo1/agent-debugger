@@ -1,0 +1,109 @@
+name: Release
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: npm-release
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    if: github.repository == 'woxlo1/agent-debugger' && vars.RELEASE_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
+    outputs:
+      paths: ${{ steps.release.outputs.paths_released }}
+    steps:
+      - uses: googleapis/release-please-action@v4
+        id: release
+
+  publish:
+    needs: prepare
+    if: needs.prepare.outputs.paths != '[]' && needs.prepare.outputs.paths != ''
+    runs-on: ubuntu-latest
+    environment: npm
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      id-token: write
+    strategy:
+      fail-fast: false
+      matrix:
+        package: ${{ fromJSON(needs.prepare.outputs.paths) }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm ci
+      - run: npm run verify
+      - run: npm audit --omit=dev --audit-level=high
+      - uses: gitleaks/gitleaks-action@v3
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+      - name: Check release and install tarball
+        working-directory: ${{ matrix.package }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          name=$(node -p 'require("./package.json").name')
+          version=$(node -p 'require("./package.json").version')
+          [[ "$name" == agent-debugger-server || "$name" == agent-debugger-sdk ]]
+          [[ "$version" =~ ^1\.[0-9]+\.[0-9]+$ ]]
+          test "$(node -p 'require("./package.json").license')" = MIT
+          grep -F "$version" CHANGELOG.md
+          tag="$name-v$version"
+          test "$(git rev-list -n 1 "$tag")" = "$GITHUB_SHA"
+          gh release view "$tag"
+          npm pack --ignore-scripts
+          archive="$PWD/$name-$version.tgz"
+          tar tzf "$archive" > "$RUNNER_TEMP/files"
+          if grep -Ev '^package/(package.json|README.md|LICENSE|bin/(cli|pipe).js|dist/[a-zA-Z0-9_./-]+\.(js|d.ts|map))$' "$RUNNER_TEMP/files"; then
+            exit 1
+          fi
+          echo "ARCHIVE=$archive" >> "$GITHUB_ENV"
+          echo "SPEC=$name@$version" >> "$GITHUB_ENV"
+          cd "$(mktemp -d)"
+          npm install --ignore-scripts "$archive"
+          if [[ "$name" == agent-debugger-server ]]; then
+            node_modules/.bin/agent-debugger pipe </dev/null
+          else
+            node --input-type=module -e 'import "agent-debugger-sdk"'
+          fi
+      - name: Publish stable package with provenance
+        run: |
+          npm publish "$ARCHIVE" --tag latest --provenance --access public
+      - name: Verify registry metadata and clean install
+        run: |
+          cd "$(mktemp -d)"
+          npm view "$SPEC" --json > metadata.json
+          node -e 'const m = require("./metadata.json"); require("node:assert")(m.dist.attestations?.url && m["dist-tags"].latest === m.version && m.name + "@" + m.version === process.env.SPEC)'
+          npm install --ignore-scripts "$SPEC"
+          if [[ "$SPEC" == agent-debugger-server@* ]]; then
+            node_modules/.bin/agent-debugger pipe </dev/null
+          else
+            node --input-type=module -e 'import "agent-debugger-sdk"'
+          fi
+
+  report:
+    needs: [prepare, publish]
+    if: failure()
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh issue create --repo "$GITHUB_REPOSITORY" --title "Release failed at $GITHUB_SHA" --body "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"

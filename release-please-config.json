@@ -1,0 +1,8 @@
+{
+  "release-type": "node",
+  "separate-pull-requests": true,
+  "packages": {
+    "packages/server": { "component": "agent-debugger-server" },
+    "packages/sdk": { "component": "agent-debugger-sdk" }
+  }
+}
