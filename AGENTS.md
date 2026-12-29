@@ -1,5 +1,12 @@
 # AGENTS
 
+## Resource use
+
+- Work in the primary agent by default. Use at most one subagent at a time, only when necessary, with a bounded assignment.
+- Start from this file, ROADMAP.md and existing investigation results. Inspect files relevant to the current issue. Repeat a repository-wide audit only when evidence or scope changes.
+- Batch independent reads, limit logs to relevant evidence and keep progress updates brief. Recheck changing PR heads and release conditions.
+- Preserve test coverage, security checks, implementation quality, English repository artifacts, localization parity, GitHub review requirements, commit trailers and npm release gates. Continue with the next eligible issue after verification.
+
 ## Codex usage adapter
 
 - Name: codex_local
