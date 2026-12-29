@@ -19,3 +19,13 @@ What changed and why.
 ## Cause Package impact
 
 If analyzer behavior changed, describe which rule changed and what evidence it produces.
+
+Related issue and acceptance criteria
+
+## Changes and configuration impact
+
+## Tests and demo
+
+## Security, compatibility and breaking changes
+
+## Known limitations and rollback
