@@ -1,5 +1,14 @@
 # AGENTS
 
+## Codex usage adapter
+
+- Name: codex_local
+- Description: Read cumulative token counts from one explicitly selected local rollout.
+- Runtime: Node.js with the repository MCP server
+- Entry: packages/mcp/src/codexLocal.ts via npm run mcp
+- Configuration: AGENT_DEBUGGER_CODEX_LOCAL=enabled, explicit roots and consent per call
+- Limits: No discovery or uploads. Use synthetic rollouts in tests.
+
 ## Development policy
 
 Read ROADMAP.md and docs/development-status.md before starting. Work in English and report progress to the owner in Japanese. Preserve local-first operation, strict redaction, explicit opt-in for external transfers, provider independence and public API compatibility. Use synthetic data. Record major decisions in docs/adr. Assign independent tasks to separate files or worktrees and review each result.

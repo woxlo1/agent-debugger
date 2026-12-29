@@ -8,6 +8,7 @@ export type AiSourceKind =
   | "langchain_callback"
   | "sdk_explicit"
   | "manual_import"
+  | "codex_local"
   | "claude_code_local"
   | "claude_web_export"
   | "local_estimate"
@@ -25,6 +26,7 @@ export const SOURCE_LABELS: Record<AiSourceKind, string> = {
   langchain_callback: "LangChain callback metadata",
   sdk_explicit: "Explicit SDK event",
   manual_import: "Manual import",
+  codex_local: "Codex local rollout",
   claude_code_local: "Claude Code local transcript",
   claude_web_export: "claude.ai Web export",
   local_estimate: "Local heuristic estimate",

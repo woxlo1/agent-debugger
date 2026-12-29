@@ -15,6 +15,8 @@ The checkout was on `main` tracking `origin/main`. The root lockfile covers four
 
 ## Follow-up evidence
 
+Issue #46 adds an opt-in [Codex usage reader](MCP_CODEX_LOCAL.md). Synthetic MCP tests cover cumulative totals, redaction, consent, containment and truncation. Tool failure reconstruction remains open.
+
 [PR #41](https://github.com/woxlo1/agent-debugger/pull/41) adds bounded Claude reads. Windows verification passed with symlink containment skipped. Open dependency PRs #33 through #39 require individual CI review. The changelog records both packages at 1.0.2. Registry access was unavailable for independent confirmation.
 
 The existing [demo GIF](assets/demo.gif) needs a visual check against the release build. Inspect CI and dependency updates against the lockfile. Record remote branch, issue, PR, Dependabot and release findings with links when available. Use the [roadmap](../ROADMAP.md) for sequencing and [release process](release-process.md) for publication.

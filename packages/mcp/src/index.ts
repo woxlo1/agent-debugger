@@ -47,7 +47,7 @@ function handleRequest(request: JsonRpcRequest): void {
       capabilities: { tools: { listChanged: false } },
       serverInfo: { name: SERVER_NAME, version: SERVER_VERSION },
       instructions:
-        "All tools read local data only. No external AI service, network request, credential, or upload is used. Claude local transcript reading is disabled unless explicitly enabled and consented.",
+        "All tools read local data only. No external AI service, network request, credential, or upload is used. Claude and Codex local transcript reading is disabled unless explicitly enabled and consented.",
     })
     return
   }
