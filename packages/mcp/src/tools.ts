@@ -4,6 +4,8 @@ import { importTrace, type ImportFormat } from "../../server/src/importer.js"
 import { store } from "../../server/src/store.js"
 import { auditPrivacy, normalizeUsagePayload } from "../../server/src/usage.js"
 import { buildUsageLedger } from "../../usage/src/index.js"
+import { readCodexLocalUsage } from "./codexLocal.js"
+import type { LocalUsageInput } from "./localUsage.js"
 import { readClaudeLocalUsage } from "./claudeLocal.js"
 
 export type McpTool = {
@@ -48,6 +50,39 @@ const includeEstimatesProperty = {
   description: "Include locally estimated usage values (default: false)",
   default: false,
 } as const
+
+function localUsageTool(name: string, description: string, read: (input: LocalUsageInput) => unknown): McpTool {
+  return {
+    name,
+    description,
+    inputSchema: {
+      type: "object",
+      properties: {
+        path: { type: "string", description: "Absolute path to a local .jsonl transcript export" },
+        allowedRoots: {
+          type: "array",
+          items: { type: "string" },
+          description: "Absolute directories this run is allowed to read",
+        },
+        consentGranted: { type: "boolean", description: "Must be true" },
+        acknowledgedScope: { type: "boolean", description: "Must be true" },
+        traceId: { type: "string" },
+        maxRecords: { type: "number", description: "Maximum records to parse (default 500)" },
+      },
+      required: ["path", "allowedRoots", "consentGranted", "acknowledgedScope"],
+      additionalProperties: false,
+    },
+    handler: (args) =>
+      read({
+        path: requireString(args, "path"),
+        allowedRoots: requireStringArray(args, "allowedRoots"),
+        consentGranted: args.consentGranted === true,
+        acknowledgedScope: args.acknowledgedScope === true,
+        traceId: optionalString(args, "traceId"),
+        maxRecords: typeof args.maxRecords === "number" ? args.maxRecords : undefined,
+      }),
+  }
+}
 
 export const tools: McpTool[] = [
   {
@@ -176,7 +211,7 @@ export const tools: McpTool[] = [
   {
     name: "record_usage",
     description:
-      "Normalize and locally store a caller-supplied provider usage payload. Claude local/web sources are intentionally rejected here.",
+      "Normalize and locally store a caller-supplied provider usage payload. Local transcripts and Claude web exports are intentionally rejected here.",
     inputSchema: {
       type: "object",
       properties: {
@@ -194,9 +229,9 @@ export const tools: McpTool[] = [
     },
     handler: (args) => {
       const source = requireString(args, "source")
-      if (source === "claude_code_local" || source === "claude_web_export") {
+      if (source === "codex_local" || source === "claude_code_local" || source === "claude_web_export") {
         throw new Error(
-          "Claude local and web usage require the dedicated consent-aware adapter path",
+          "Transcript usage require the dedicated consent-aware adapter path",
         )
       }
       const consent = optionalString(args, "consent") ?? "not-required"
@@ -214,37 +249,16 @@ export const tools: McpTool[] = [
       return { added, entry }
     },
   },
-  {
-    name: "read_claude_local_usage",
-    description:
-      "Opt-in, path-allowlisted reader for Claude Code JSONL transcript usage. Requires explicit consent and AGENT_DEBUGGER_CLAUDE_LOCAL=enabled. Returns count-only usage and a redaction receipt; never returns transcript text or file paths.",
-    inputSchema: {
-      type: "object",
-      properties: {
-        path: { type: "string", description: "Absolute path to a local .jsonl transcript export" },
-        allowedRoots: {
-          type: "array",
-          items: { type: "string" },
-          description: "Absolute directories this run is allowed to read",
-        },
-        consentGranted: { type: "boolean", description: "Must be true" },
-        acknowledgedScope: { type: "boolean", description: "Must be true" },
-        traceId: { type: "string" },
-        maxRecords: { type: "number", description: "Maximum records to parse (default 500)" },
-      },
-      required: ["path", "allowedRoots", "consentGranted", "acknowledgedScope"],
-      additionalProperties: false,
-    },
-    handler: (args) =>
-      readClaudeLocalUsage({
-        path: requireString(args, "path"),
-        allowedRoots: requireStringArray(args, "allowedRoots"),
-        consentGranted: args.consentGranted === true,
-        acknowledgedScope: args.acknowledgedScope === true,
-        traceId: optionalString(args, "traceId"),
-        maxRecords: typeof args.maxRecords === "number" ? args.maxRecords : undefined,
-      }),
-  },
+  localUsageTool(
+    "read_claude_local_usage",
+    "Read count-only Claude Code JSONL usage with explicit consent, allowed roots and AGENT_DEBUGGER_CLAUDE_LOCAL=enabled.",
+    readClaudeLocalUsage,
+  ),
+  localUsageTool(
+    "read_codex_local_usage",
+    "Read the last cumulative token totals from one Codex rollout JSONL with explicit consent, allowed roots and AGENT_DEBUGGER_CODEX_LOCAL=enabled. No session text or paths are returned.",
+    readCodexLocalUsage,
+  ),
 ]
 
 export function findTool(name: string): McpTool | undefined {

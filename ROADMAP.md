@@ -15,4 +15,4 @@ Both local manifests start at 1.0.2. Check npm before assigning versions. See [d
 | 1.9 Performance and security | Repeat startup benchmarks and verify privacy boundaries across platforms |
 | 2.0 Production | Rehearse migrations, rollback and clean registry installs |
 
-Next, review dependency PRs #33–39 against CI and verify npm trust before enabling publishing. Track benchmarks, competing tools and launch drafts against tested releases.
+The Codex MCP reader covers cumulative counters in one file. Next, validate failed tool calls across providers and compare usage without exposing arguments. Track benchmarks, competing tools and launch drafts against tested releases.

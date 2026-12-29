@@ -48,6 +48,108 @@ async function runMcp(
     .map((line) => JSON.parse(line) as RpcResponse)
 }
 
+async function testCodex(temp: string, storePath: string) {
+  const file = path.join(temp, "rollout.jsonl")
+  function snapshot(input: number, cached: number, output: number, reasoning: number) {
+    return JSON.stringify({
+      type: "event_msg",
+      payload: {
+        type: "token_count",
+        info: {
+          total_token_usage: {
+            input_tokens: input,
+            cached_input_tokens: cached,
+            output_tokens: output,
+            reasoning_output_tokens: reasoning,
+            total_tokens: input + output,
+          },
+          last_token_usage: { input_tokens: 1, output_tokens: 1 },
+        },
+      },
+    })
+  }
+
+  const privateText = "synthetic-user@example.com"
+  const records = [
+    JSON.stringify({ type: "session_meta", payload: { cwd: temp, [privateText + "_password"]: "hidden" } }),
+    snapshot(4, 1, 2, 0),
+    JSON.stringify({ type: "response_item", payload: { output: privateText } }),
+    "{bad JSON",
+    snapshot(20, 12, 9, 2),
+    snapshot(20, 12, 9, 2),
+    snapshot(1, 2, 3, 0),
+    snapshot(-1, 0, 3, 0),
+    snapshot(1.5, 0, 3, 0),
+    snapshot(1, 0, 1, 2),
+  ]
+  writeFileSync(file, records.join("\r\n"))
+  const args = {
+    path: file,
+    allowedRoots: [temp],
+    consentGranted: true,
+    acknowledgedScope: true,
+    traceId: "trace-one",
+  }
+  function request(id: number, overrides: Record<string, unknown> = {}) {
+    return {
+      jsonrpc: "2.0",
+      id,
+      method: "tools/call",
+      params: { name: "read_codex_local_usage", arguments: { ...args, ...overrides } },
+    }
+  }
+
+  const [disabled] = await runMcp([request(1)], {
+    AGENT_DEBUGGER_STORE: storePath,
+    AGENT_DEBUGGER_CODEX_LOCAL: "disabled",
+    AGENT_DEBUGGER_CLAUDE_LOCAL: "enabled",
+  })
+  assert.equal(disabled.result!.isError, true)
+  assert.match(disabled.result!.content[0].text, /disabled/)
+
+  const [read, limited, denied, unacknowledged, outside, bypass] = await runMcp([
+    request(1),
+    request(2, { maxRecords: 2 }),
+    request(3, { consentGranted: false }),
+    request(4, { acknowledgedScope: false }),
+    request(5, { allowedRoots: [path.dirname(process.execPath)] }),
+    {
+      jsonrpc: "2.0",
+      id: 6,
+      method: "tools/call",
+      params: { name: "record_usage", arguments: { source: "codex_local", payload: {} } },
+    },
+  ], { AGENT_DEBUGGER_STORE: storePath, AGENT_DEBUGGER_CODEX_LOCAL: "enabled" })
+  assert.equal(read.result!.isError, false)
+  const response = read.result!.content[0].text
+  assert.ok(!response.includes(privateText))
+  assert.ok(!response.includes("rollout.jsonl"))
+  assert.ok(!response.includes(JSON.stringify(temp).slice(1, -1)))
+  const usage = JSON.parse(response)
+  assert.equal(usage.recordsRead, records.length)
+  assert.equal(usage.recordsWithUsage, 3)
+  assert.equal(usage.skippedRecords, records.length - 3)
+  assert.equal(usage.entries.length, 1)
+  const entry = usage.entries[0]
+  assert.equal(entry.source, "codex_local")
+  assert.equal(entry.traceId, "trace-one")
+  assert.equal(entry.consent, "granted")
+  assert.equal(entry.confidence, "reported")
+  assert.equal(entry.inputTokens, 8)
+  assert.equal(entry.cacheReadTokens, 12)
+  assert.equal(entry.outputTokens, 7)
+  assert.equal(entry.reasoningTokens, 2)
+  assert.equal(entry.totalTokens, 29)
+  assert.equal(entry.redaction.rawValuesStored, false)
+  assert.ok(entry.redaction.findings.some((item: { detector: string }) => item.detector === "email"))
+  const prefix = JSON.parse(limited.result!.content[0].text)
+  assert.equal(prefix.entries[0].totalTokens, 6)
+  assert.ok(prefix.warnings.some((warning: string) => warning.includes("Record limit")))
+  for (const rejected of [denied, unacknowledged, outside, bypass]) {
+    assert.equal(rejected.result!.isError, true)
+  }
+}
+
 async function run() {
   const temp = mkdtempSync(path.join(os.tmpdir(), "ad-mcp-test-"))
   const storePath = path.join(temp, "events.ndjson")
@@ -140,6 +242,7 @@ async function run() {
     assert.ok(names.includes("analyze_trace"))
     assert.ok(names.includes("get_cause_package"))
     assert.ok(names.includes("read_claude_local_usage"))
+    assert.ok(names.includes("read_codex_local_usage"))
 
     const analysisText = byId.get(3)!.result!.content[0].text
     const analysis = JSON.parse(analysisText)
@@ -161,6 +264,7 @@ async function run() {
     assert.equal(byId.get(null)!.error?.code, -32601)
     assert.equal(responses.some((response) => response.id === undefined), false)
 
+    await testCodex(temp, storePath)
     console.log("mcp protocol tests ok")
   } finally {
     rmSync(temp, { force: true, recursive: true })

@@ -36,6 +36,7 @@ const BUCKET_KEYS: Array<keyof UsageBuckets> = [
 ]
 
 const CONSENT_REQUIRED_SOURCES = new Set<AiSourceKind>([
+  "codex_local",
   "claude_code_local",
   "claude_web_export",
 ])

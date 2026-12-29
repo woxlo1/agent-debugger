@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added
+
+- Read cumulative Codex usage from one consented local rollout via MCP. Repeated snapshots count once.
+
 ### Changed
 
 - Read opt-in Claude Code usage transcripts in 64 KiB chunks and enforce the 10 MiB cap during reads.
