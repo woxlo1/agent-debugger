@@ -43,7 +43,7 @@ jobs:
               | group_by(.user.login) | map(last) | any(.state == "APPROVED") and all(.state == "APPROVED")'
             gh api "$repo/commits/$head/check-runs?per_page=100" --paginate --slurp | jq -e '
               {check_runs: [.[].check_runs[]]} |
-              [.check_runs[] | select((.app.slug == "github-actions" or (.app.slug == "github-code-scanning" and .name == "CodeQL")) and .conclusion == "success") | .name] as $passed |
+              [.check_runs[] | select((.app.slug == "github-actions" or (.app.slug == "github-advanced-security" and .name == "CodeQL")) and .conclusion == "success") | .name] as $passed |
               ["verify (Node 20)", "verify (Node 22)", "Detect committed secrets", "Analyze JavaScript/TypeScript", "CodeQL"] - $passed == []'
             case "$(jq -r --argjson n "$number" '.[] | select(.number == $n) | .head.ref' pulls.json)" in
               release-please--branches--main--components--agent-debugger-server) package=packages/server ;;
