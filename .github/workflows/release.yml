@@ -75,14 +75,20 @@ jobs:
             packages/server) sibling=packages/sdk ;;
             *) exit 1 ;;
           esac
-          # Allow only release metadata for the sibling and unrelated documentation or CI edits.
+          # Neither published package builds the web workspace. Its tests run in verify.
           git diff --exit-code "$APPROVED_SHA" "$GITHUB_SHA" -- . \
             ':(exclude)docs/**' ':(exclude)docs-site/**' ':(exclude).github/**' \
-            ':(exclude).release-please-manifest.json' ':(exclude)package-lock.json' \
+            ':(exclude).release-please-manifest.json' ':(exclude)package-lock.json' ':(exclude)package.json' \
+            ':(exclude)packages/web/src/**' ':(exclude)packages/web/test/**' \
             ":(exclude)$sibling/CHANGELOG.md" ":(exclude)$sibling/package.json" ':(exclude)*.md'
-          for file in package-lock.json "$sibling/package.json"; do
-            git show "$APPROVED_SHA:$file" | jq -S --arg dir "$sibling" 'del(.packages[$dir].version, .version)' > "$RUNNER_TEMP/before"
-            jq -S --arg dir "$sibling" 'del(.packages[$dir].version, .version)' "$file" > "$RUNNER_TEMP/after"
+          for file in package.json package-lock.json "$sibling/package.json"; do
+            case "$file" in
+              package.json) filter='del(.scripts.test)' ;;
+              package-lock.json) filter='del(.packages[$dir].version)' ;;
+              *) filter='del(.version)' ;;
+            esac
+            git show "$APPROVED_SHA:$file" | jq -S --arg dir "$sibling" "$filter" > "$RUNNER_TEMP/before"
+            jq -S --arg dir "$sibling" "$filter" "$file" > "$RUNNER_TEMP/after"
             diff -u "$RUNNER_TEMP/before" "$RUNNER_TEMP/after"
           done
       - uses: actions/setup-node@v4
