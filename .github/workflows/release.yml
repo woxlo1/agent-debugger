@@ -23,44 +23,25 @@ jobs:
       issues: write
     outputs:
       paths: ${{ steps.release.outputs.paths_released }}
-      reviewed: ${{ steps.gate.outputs.package }}
+      reviewed: ${{ steps.gate.outputs.reviewed }}
     steps:
-      - name: Require reviewed release commits
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Verify pending releases against their exact PR heads
         id: gate
-        if: github.event_name == 'push'
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          repo="repos/$GITHUB_REPOSITORY"
-          gh api "$repo/commits/$GITHUB_SHA/pulls" > pulls.json
-          for number in $(jq -r '.[] | select(.merged_at and .merge_commit_sha == env.GITHUB_SHA and .base.ref == "main" and (.head.ref | startswith("release-please--"))) | .number' pulls.json); do
-            head=$(jq -r --argjson n "$number" '.[] | select(.number == $n) | .head.sha' pulls.json)
-            jq -e --argjson n "$number" '.[] | select(.number == $n) | .head.repo.full_name == .base.repo.full_name' pulls.json
-            author=$(jq -r --argjson n "$number" '.[] | select(.number == $n) | .user.login' pulls.json)
-            gh api "$repo/pulls/$number/reviews" --paginate --slurp | jq -e --arg sha "$head" --arg author "$author" '
-              add | map(select(.user.type == "User" and .user.login != $author and
-                (.author_association == "OWNER" or .author_association == "MEMBER" or .author_association == "COLLABORATOR") and .commit_id == $sha and (.state == "APPROVED" or .state == "CHANGES_REQUESTED")))
-              | group_by(.user.login) | map(last) | any(.state == "APPROVED") and all(.state == "APPROVED")'
-            gh api "$repo/commits/$head/check-runs?per_page=100" --paginate --slurp | jq -e '
-              {check_runs: [.[].check_runs[]]} |
-              [.check_runs[] | select((.app.slug == "github-actions" or (.app.slug == "github-advanced-security" and .name == "CodeQL")) and .conclusion == "success") | .name] as $passed |
-              ["verify (Node 20)", "verify (Node 22)", "Detect committed secrets", "Analyze JavaScript/TypeScript", "CodeQL"] - $passed == []'
-            case "$(jq -r --argjson n "$number" '.[] | select(.number == $n) | .head.ref' pulls.json)" in
-              release-please--branches--main--components--agent-debugger-server) package=packages/server ;;
-              release-please--branches--main--components--agent-debugger-sdk) package=packages/sdk ;;
-              *) exit 1 ;;
-            esac
-            echo "package=$package" >> "$GITHUB_OUTPUT"
-            echo "approved=true" >> "$GITHUB_OUTPUT"
-          done
+        run: node scripts/reviewed-releases.mjs
       - uses: googleapis/release-please-action@v4
         id: release
         with:
-          skip-github-release: ${{ steps.gate.outputs.approved != 'true' }}
+          skip-github-release: ${{ github.event_name != 'push' || vars.RELEASE_ENABLED != 'true' || steps.gate.outputs.reviewed == '{}' }}
+          skip-github-pull-request: ${{ steps.gate.outputs.reviewed != '{}' }}
 
   publish:
     needs: prepare
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.RELEASE_ENABLED == 'true' && needs.prepare.outputs.reviewed != '' && needs.prepare.outputs.paths == format('["{0}"]', needs.prepare.outputs.reviewed) && needs.prepare.outputs.paths != '[]' && needs.prepare.outputs.paths != ''
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.RELEASE_ENABLED == 'true' && needs.prepare.outputs.reviewed != '{}' && needs.prepare.outputs.paths != '[]' && needs.prepare.outputs.paths != ''
     runs-on: ubuntu-latest
     environment: npm
     timeout-minutes: 30
@@ -72,10 +53,17 @@ jobs:
       matrix:
         package: ${{ fromJSON(needs.prepare.outputs.paths) }}
     steps:
+      - name: Bind the package to its approved merge
+        env:
+          APPROVED_SHA: ${{ fromJSON(needs.prepare.outputs.reviewed)[matrix.package] }}
+        run: |
+          [[ "$APPROVED_SHA" =~ ^[a-f0-9]{40}$ ]]
+          echo "APPROVED_SHA=$APPROVED_SHA" >> "$GITHUB_ENV"
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
           fetch-depth: 0
+          ref: ${{ fromJSON(needs.prepare.outputs.reviewed)[matrix.package] }}
       - uses: actions/setup-node@v4
         with:
           node-version: 24
@@ -101,7 +89,10 @@ jobs:
           test "$(node -p 'require("./package.json").license')" = MIT
           grep -F "$version" CHANGELOG.md
           tag="$name-v$version"
-          test "$(git rev-list -n 1 "$tag")" = "$GITHUB_SHA"
+          test "$(git rev-list -n 1 "$tag")" = "$APPROVED_SHA"
+          test "$(git rev-parse HEAD)" = "$APPROVED_SHA"
+          git merge-base --is-ancestor "$APPROVED_SHA" "$GITHUB_SHA"
+          git diff --exit-code "$APPROVED_SHA" "$GITHUB_SHA" -- .
           gh release view "$tag"
           npm pack --ignore-scripts
           archive="$PWD/$name-$version.tgz"
