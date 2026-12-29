@@ -20,3 +20,9 @@ In GitHub Settings → Environments, restrict the npm environment to protected m
 Review the package diff and license, run applicable lint and end-to-end checks, and inspect `npm pack --dry-run` for sensitive data before merge. After merge, Release Please creates component tags and GitHub Releases. The workflow builds, audits, checks the archive, installs it in a temporary directory, and tests the installed CLI or SDK before OIDC publication. It then checks latest and attestation metadata and installs the registry version. Confirm the provenance link in npm points to the released commit.
 
 If a run fails, inspect its issue and registry state before retrying. Rerun only the failed publish job if the version is absent and the cause is resolved. For an existing version, verify the published package independently and issue a new patch for defects. Resolve the tracking issue with verification evidence. A GitHub Release alone can precede npm availability.
+
+## Rehearsal
+
+Dispatch Release on main with RELEASE_ENABLED unset. This only prepares package PRs. Inspect every changed file and the version against the live registry. For each bot branch, a maintainer can add a reviewed changelog entry to trigger PR checks. Verify the latest head on Node 20 and 22, Gitleaks and CodeQL. An independent reviewer must approve that exact commit. Automation cannot review its own work.
+
+The npm environment accepts only the main branch. Enable RELEASE_ENABLED after validating those gates and both npm connections. Merge one release at a time with its head SHA pinned. The push workflow checks the merged release branch, review and CI before tagging. Inspect the exact release tag, registry integrity, attestations and fresh installs. Disable the variable if any check fails.

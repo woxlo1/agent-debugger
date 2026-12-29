@@ -1,6 +1,7 @@
 name: Release
 
 on:
+  workflow_dispatch:
   push:
     branches: [main]
 
@@ -13,21 +14,53 @@ concurrency:
 
 jobs:
   prepare:
-    if: github.repository == 'woxlo1/agent-debugger' && vars.RELEASE_ENABLED == 'true'
+    if: github.repository == 'woxlo1/agent-debugger' && github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || vars.RELEASE_ENABLED == 'true')
     runs-on: ubuntu-latest
     permissions:
+      checks: read
       contents: write
       pull-requests: write
       issues: write
     outputs:
       paths: ${{ steps.release.outputs.paths_released }}
+      reviewed: ${{ steps.gate.outputs.package }}
     steps:
+      - name: Require reviewed release commits
+        id: gate
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          repo="repos/$GITHUB_REPOSITORY"
+          gh api "$repo/commits/$GITHUB_SHA/pulls" > pulls.json
+          for number in $(jq -r '.[] | select(.merged_at and .merge_commit_sha == env.GITHUB_SHA and .base.ref == "main" and (.head.ref | startswith("release-please--"))) | .number' pulls.json); do
+            head=$(jq -r --argjson n "$number" '.[] | select(.number == $n) | .head.sha' pulls.json)
+            jq -e --argjson n "$number" '.[] | select(.number == $n) | .head.repo.full_name == .base.repo.full_name' pulls.json
+            author=$(jq -r --argjson n "$number" '.[] | select(.number == $n) | .user.login' pulls.json)
+            gh api "$repo/pulls/$number/reviews" --paginate --slurp | jq -e --arg sha "$head" --arg author "$author" '
+              add | map(select(.user.type == "User" and .user.login != $author and
+                (.author_association == "OWNER" or .author_association == "MEMBER" or .author_association == "COLLABORATOR") and .commit_id == $sha and (.state == "APPROVED" or .state == "CHANGES_REQUESTED")))
+              | group_by(.user.login) | map(last) | any(.state == "APPROVED") and all(.state == "APPROVED")'
+            gh api "$repo/commits/$head/check-runs?per_page=100" --paginate --slurp | jq -e '
+              {check_runs: [.[].check_runs[]]} |
+              [.check_runs[] | select((.app.slug == "github-actions" or (.app.slug == "github-advanced-security" and .name == "CodeQL")) and .conclusion == "success") | .name] as $passed |
+              ["verify (Node 20)", "verify (Node 22)", "Detect committed secrets", "Analyze JavaScript/TypeScript", "CodeQL"] - $passed == []'
+            case "$(jq -r --argjson n "$number" '.[] | select(.number == $n) | .head.ref' pulls.json)" in
+              release-please--branches--main--components--agent-debugger-server) package=packages/server ;;
+              release-please--branches--main--components--agent-debugger-sdk) package=packages/sdk ;;
+              *) exit 1 ;;
+            esac
+            echo "package=$package" >> "$GITHUB_OUTPUT"
+            echo "approved=true" >> "$GITHUB_OUTPUT"
+          done
       - uses: googleapis/release-please-action@v4
         id: release
+        with:
+          skip-github-release: ${{ steps.gate.outputs.approved != 'true' }}
 
   publish:
     needs: prepare
-    if: needs.prepare.outputs.paths != '[]' && needs.prepare.outputs.paths != ''
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.RELEASE_ENABLED == 'true' && needs.prepare.outputs.reviewed != '' && needs.prepare.outputs.paths == format('["{0}"]', needs.prepare.outputs.reviewed) && needs.prepare.outputs.paths != '[]' && needs.prepare.outputs.paths != ''
     runs-on: ubuntu-latest
     environment: npm
     timeout-minutes: 30
@@ -46,6 +79,10 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
+      - name: Verify trusted publishing CLI support
+        run: |
+          npm_version=$(npm --version)
+          test "$(echo -e "11.5.1\n$npm_version" | sort -V | head -1)" = 11.5.1
       - run: npm ci
       - run: npm run verify
       - run: npm audit --omit=dev --audit-level=high
@@ -87,7 +124,12 @@ jobs:
       - name: Verify registry metadata and clean install
         run: |
           cd "$(mktemp -d)"
-          npm view "$SPEC" --json > metadata.json
+          for attempt in {1..6}; do
+            if npm view "$SPEC" --json > metadata.json && node -e 'const m = require("./metadata.json"); process.exit(m.dist?.attestations?.url && m["dist-tags"]?.latest === m.version ? 0 : 1)'; then
+              break
+            fi
+            sleep 10
+          done
           node -e 'const m = require("./metadata.json"); require("node:assert")(m.dist.attestations?.url && m["dist-tags"].latest === m.version && m.name + "@" + m.version === process.env.SPEC)'
           npm install --ignore-scripts "$SPEC"
           if [[ "$SPEC" == agent-debugger-server@* ]]; then
