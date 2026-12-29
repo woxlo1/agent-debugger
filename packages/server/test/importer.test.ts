@@ -49,6 +49,27 @@ function run() {
   assert.equal(exported.includes("sk-abcdefgh1234"), false)
   assert.equal(exported.includes("user@example.com"), false)
 
+  const replay = importTrace({ content: exported, format: "ndjson" })
+  assert.equal(replay.skipped, 0)
+  assert.equal(replay.traceId, "t-import")
+  assert.deepEqual(replay.events, result.events)
+
+  const nested = importTrace({
+    traceId: "nested",
+    events: [
+      { id: "child", parentId: "root", name: "lookup", timestamp: 2000, input: { apiKey: "sk-abcdefgh1234" } },
+      { id: "root", name: "plan", timestamp: 1000 },
+    ],
+  })
+  const bundle = exportNdjson(nested.events)
+  assert.equal(bundle.includes("sk-abcdefgh1234"), false)
+  const restored = importTrace({ content: bundle, format: "ndjson" })
+  assert.deepEqual(restored.events.map(({ id, parentId }) => [id, parentId]), [
+    ["root", undefined],
+    ["child", "root"],
+  ])
+  assert.equal(exportNdjson(restored.events), bundle)
+
   const arrayResult = importTrace({
     content: JSON.stringify([{ name: "step_a" }, { name: "step_b" }]),
   })

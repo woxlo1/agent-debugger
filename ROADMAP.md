@@ -4,7 +4,7 @@ Both local manifests start at 1.0.2. Check npm before assigning versions. See [d
 
 | Target | Acceptance gate |
 | --- | --- |
-| 1.1 Core | Review [#40](https://github.com/woxlo1/agent-debugger/issues/40), test bounded Claude reads on Linux and Windows, validate normalized event round trips |
+| 1.1 Core | Validate bounded Claude reads on Linux and Windows. [NDJSON replay tests](packages/server/test/importer.test.ts) cover event identity, parent links, redaction and evidence. |
 | 1.2 Integrations | Import synthetic Codex and Claude sessions with tool failures and compare redacted usage |
 | 1.3 Visual debugging | Select a span and inspect nested tool calls by keyboard |
 | 1.4 Diagnosis | Link each diagnosis to trace evidence and test false positives |
