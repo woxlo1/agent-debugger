@@ -129,6 +129,24 @@ async function run() {
       console.log("claude local symlink containment test skipped (symlinks unavailable)")
     }
 
+    const boundary = path.join(temp, "boundary.jsonl")
+    const prefix = '{"model":"'
+    const model = "a".repeat(65535 - prefix.length) + "語"
+    const record = JSON.stringify({ model, usage: { input_tokens: 1 } })
+    writeFileSync(boundary, record + "\r\n\r\n" + record)
+    const options = {
+      path: boundary,
+      allowedRoots: [temp],
+      consentGranted: true,
+      acknowledgedScope: true,
+    }
+    const streamed = readClaudeLocalUsage(options)
+    assert.equal(streamed.entries.length, 2)
+    assert.equal(streamed.entries[0].model, model)
+    const limited = readClaudeLocalUsage({ ...options, maxRecords: 1 })
+    assert.equal(limited.recordsRead, 1)
+    assert.equal(limited.skippedRecords, 1)
+
     process.env.AGENT_DEBUGGER_CLAUDE_LOCAL = "disabled"
     assert.throws(
       () =>
