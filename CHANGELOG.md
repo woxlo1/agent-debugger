@@ -8,6 +8,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Added
 
+- Navigate replay events with Up, Down, Home and End. Use Left for the parent and Right for the first child in the same trace.
+
 - Read cumulative Codex usage from one consented local rollout via MCP. Repeated snapshots count once.
 
 ### Changed

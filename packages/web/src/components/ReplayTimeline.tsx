@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react"
 import type { AgentEvent } from "../types"
 import TypeBadge from "./TypeBadge"
+import { replayTarget } from "../replayNavigation"
 
 type Props = {
   events: AgentEvent[]
@@ -66,11 +67,27 @@ export default function ReplayTimeline({
         </span>
       </div>
 
-      <div className="flex-1 overflow-y-auto">
+      <div className="flex-1 overflow-y-auto" role="group" aria-label="Replay events">
         {events.map((event, i) => (
           <button
             key={event.id}
-            onClick={() => onIndexChange(i)}
+            aria-current={i === currentIndex ? "step" : undefined}
+            tabIndex={i === currentIndex ? 0 : -1}
+            aria-keyshortcuts="ArrowUp ArrowDown ArrowLeft ArrowRight Home End"
+            onClick={() => {
+              setIsPlaying(false)
+              onIndexChange(i)
+            }}
+            onKeyDown={(e) => {
+              if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return
+              const next = replayTarget(events, i, e.key)
+              if (next === undefined) return
+              e.preventDefault()
+              setIsPlaying(false)
+              onIndexChange(next)
+              const rows = e.currentTarget.parentElement?.children
+              if (rows?.[next] instanceof HTMLButtonElement) rows[next].focus()
+            }}
             className={`w-full text-left px-4 py-3 border-b border-zinc-900 transition-colors flex items-start gap-3 ${
               i === currentIndex
                 ? "bg-zinc-800 border-l-2 border-l-emerald-500"
@@ -83,6 +100,7 @@ export default function ReplayTimeline({
             <div className="flex-1">
               <div className="flex items-center gap-2 mb-1">
                 <TypeBadge type={event.type} />
+                {event.parentId && <span title="Left: parent · Right: first child" aria-hidden="true">↳</span>}
                 <span className="text-sm font-medium">{event.name}</span>
               </div>
               <div className="text-xs text-zinc-500 truncate max-w-md">
