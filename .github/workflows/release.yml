@@ -23,6 +23,7 @@ jobs:
       issues: write
     outputs:
       paths: ${{ steps.release.outputs.paths_released }}
+      reviewed: ${{ steps.gate.outputs.package }}
     steps:
       - name: Require reviewed release commits
         id: gate
@@ -41,6 +42,12 @@ jobs:
             gh api "$repo/commits/$head/check-runs" | jq -e '
               [.check_runs[] | select(.app.slug == "github-actions" and .conclusion == "success") | .name] as $passed |
               ["verify (Node 20)", "verify (Node 22)", "Detect committed secrets", "Analyze JavaScript/TypeScript", "CodeQL"] - $passed == []'
+            case "$(jq -r --argjson n "$number" '.[] | select(.number == $n) | .head.ref' pulls.json)" in
+              release-please--branches--main--components--agent-debugger-server) package=packages/server ;;
+              release-please--branches--main--components--agent-debugger-sdk) package=packages/sdk ;;
+              *) exit 1 ;;
+            esac
+            echo "package=$package" >> "$GITHUB_OUTPUT"
             echo "approved=true" >> "$GITHUB_OUTPUT"
           done
       - uses: googleapis/release-please-action@v4
@@ -50,7 +57,7 @@ jobs:
 
   publish:
     needs: prepare
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.RELEASE_ENABLED == 'true' && needs.prepare.outputs.paths != '[]' && needs.prepare.outputs.paths != ''
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.RELEASE_ENABLED == 'true' && needs.prepare.outputs.reviewed != '' && needs.prepare.outputs.paths == format('["{0}"]', needs.prepare.outputs.reviewed) && needs.prepare.outputs.paths != '[]' && needs.prepare.outputs.paths != ''
     runs-on: ubuntu-latest
     environment: npm
     timeout-minutes: 30
@@ -72,7 +79,7 @@ jobs:
       - name: Verify trusted publishing CLI support
         run: |
           npm_version=$(npm --version)
-          test "$(printf '%s\\n' 11.5.1 "$npm_version" | sort -V | head -1)" = 11.5.1
+          test "$(echo -e "11.5.1\n$npm_version" | sort -V | head -1)" = 11.5.1
       - run: npm ci
       - run: npm run verify
       - run: npm audit --omit=dev --audit-level=high
